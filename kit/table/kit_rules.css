@@ -58,10 +58,11 @@
 /* the table is as tall as a whole number of rows (plus the totals row when it shows), so the last row is never cut in half; the leftover
    is empty space below it. --kit-row is a row's pitch (its height plus the 1 px line the Table puts between rows: 36 + 1, compact 26 + 1) and follows the density, --kit-foot-h the totals row (the Table's footer is 30 px). */
 .psc-kit-table { flex: 0 0 auto !important; height: calc(round(down, calc(100% - var(--kit-foot-h)), var(--kit-row)) + var(--kit-foot-h)) !important; }
-/* one scroll bar: the Table's own list scrolls (themed by the global scrollbar rule) and the body's other layer, which the Table also gives a scroll bar, never does; the header strip never scrolls and keeps an empty gutter the width of that bar (scrollbar-gutter), so it and the body have the same width in either bar style and the columns line up */
+/* one scroll bar: the Table's own list scrolls (themed by the global scrollbar rule) and the body's other layer, which the Table also gives a scroll bar, never does; the header strip never scrolls: an empty box at its end (::after) holds a transparent scroll bar of its own and nothing else, so it is as wide as the body's bar in any bar style (classic, thin, overlay, hidden) and the columns line up. Not scrollbar-gutter: a browser started with its scroll bars hidden still reserves that gutter for the strip while the body's bar takes no width */
 .psc-kit-table .ia_table__body > .ReactVirtualized__Grid { overflow-y: scroll !important; }
 .psc-kit-table .ia_table__body > .column-group { overflow: hidden !important; }
-.psc-kit-headrow { overflow: hidden !important; scrollbar-gutter: stable; background: var(--kit-raised); border-bottom: 1px solid var(--kit-line); border-top: 1px solid var(--kit-line); }
+.psc-kit-headrow { overflow: hidden !important; background: var(--kit-raised); border-bottom: 1px solid var(--kit-line); border-top: 1px solid var(--kit-line); }
+.psc-kit-headrow::after { content: ""; flex: 0 0 auto; overflow-y: scroll; scrollbar-width: inherit; scrollbar-color: transparent transparent; }
 .psc-kit-hc { box-sizing: border-box; padding: 0 2px 0 8px; overflow: hidden; min-width: 0; height: 100%; }
 .psc-kit-hl { color: var(--kit-fg-muted); font-size: var(--kit-fs-head); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .psc-kit-hm { color: var(--kit-accent); font-size: var(--kit-fs-small); font-weight: 600; white-space: nowrap; padding: 0 8px 0 6px; }
