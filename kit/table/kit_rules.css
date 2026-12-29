@@ -58,14 +58,19 @@
 /* the table is as tall as a whole number of rows (plus the totals row when it shows), so the last row is never cut in half; the leftover
    is empty space below it. --kit-row is a row's pitch (its height plus the 1 px line the Table puts between rows: 36 + 1, compact 26 + 1) and follows the density, --kit-foot-h the totals row (the Table's footer is 30 px). */
 .psc-kit-table { flex: 0 0 auto !important; height: calc(round(down, calc(100% - var(--kit-foot-h)), var(--kit-row)) + var(--kit-foot-h)) !important; }
-/* one scroll bar: the Table's own list scrolls (themed by the global scrollbar rule) and the body's other layer, which the Table also gives a scroll bar, never does; the header strip never scrolls: an empty box at its end (::after) holds a transparent scroll bar of its own and nothing else, so it is as wide as the body's bar in any bar style (classic, thin, overlay, hidden) and the columns line up. Not scrollbar-gutter: a browser started with its scroll bars hidden still reserves that gutter for the strip while the body's bar takes no width */
+/* one scroll bar: the Table's own list scrolls (themed by the global scrollbar rule) and the body's other layer, which the Table also gives a scroll bar, never does; the header strip never scrolls: an empty box at its end (::after) holds a transparent scroll bar of its own and nothing else, so it is as wide as the body's bar and the columns line up. Measured in Chromium with classic bars (15 px), thin bars (10 px) and bars hidden (0 px); overlay bars are not measured. Not scrollbar-gutter: a browser started with its scroll bars hidden still reserves that gutter for the strip while the body's bar takes no width */
 .psc-kit-table .ia_table__body > .ReactVirtualized__Grid { overflow-y: scroll !important; }
 /* the rows take the width the list really has, its always-on bar included: with few rows the Table works out their width as if there were no bar, and they would run under it, out of line with the header */
 .psc-kit-table .ia_table__body > .ReactVirtualized__Grid > .ReactVirtualized__Grid__innerScrollContainer { width: 100% !important; max-width: 100% !important; }
 .psc-kit-table .ia_table__body > .column-group { overflow: hidden !important; }
 .psc-kit-headrow { overflow: hidden !important; background: var(--kit-raised); border-bottom: 1px solid var(--kit-line); border-top: 1px solid var(--kit-line); }
 .psc-kit-headrow::after { content: ""; flex: 0 0 auto; overflow-y: scroll; scrollbar-width: inherit; scrollbar-color: transparent transparent; }
-.psc-kit-hc { box-sizing: border-box; padding: 0 2px 0 8px; overflow: hidden; min-width: 0; height: 100%; }
+/* the totals row the same way: the Table makes it narrower by the bar's width only while the rows overflow, so under the always-on bar a short list's totals ran past their columns. It takes the full width and ends in the same empty box; the Table's own minimum width for it (the columns' widths added up) is dropped, so in a table narrower than its columns the totals shrink with the body's cells */
+.psc-kit-table .ia_table__footContainer { width: 100% !important; display: flex !important; }
+.psc-kit-table .ia_table__footContainer::after { content: ""; flex: 0 0 auto; overflow-y: scroll; scrollbar-width: inherit; scrollbar-color: transparent transparent; }
+.psc-kit-table .ia_table__footContainer > .ia_table__foot, .psc-kit-table .ia_table__foot > .ia_table__row { flex: 1 1 0 !important; min-width: 0 !important; width: auto !important; }
+/* a header cell shrinks as its body column does when the table is narrower than its columns (the list does not scroll sideways), down to the body cell's floor, its 16 px of padding */
+.psc-kit-hc { box-sizing: border-box; padding: 0 2px 0 8px; overflow: hidden; flex-shrink: 1 !important; min-width: 16px !important; height: 100%; }
 .psc-kit-hl { color: var(--kit-fg-muted); font-size: var(--kit-fs-head); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .psc-kit-hm { color: var(--kit-accent); font-size: var(--kit-fs-small); font-weight: 600; white-space: nowrap; padding: 0 8px 0 6px; }
 .psc-kit-hm-none { display: none !important; }
