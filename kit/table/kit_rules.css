@@ -60,6 +60,8 @@
 .psc-kit-table { flex: 0 0 auto !important; height: calc(round(down, calc(100% - var(--kit-foot-h)), var(--kit-row)) + var(--kit-foot-h)) !important; }
 /* one scroll bar: the Table's own list scrolls (themed by the global scrollbar rule) and the body's other layer, which the Table also gives a scroll bar, never does; the header strip never scrolls: an empty box at its end (::after) holds a transparent scroll bar of its own and nothing else, so it is as wide as the body's bar in any bar style (classic, thin, overlay, hidden) and the columns line up. Not scrollbar-gutter: a browser started with its scroll bars hidden still reserves that gutter for the strip while the body's bar takes no width */
 .psc-kit-table .ia_table__body > .ReactVirtualized__Grid { overflow-y: scroll !important; }
+/* the rows take the width the list really has, its always-on bar included: with few rows the Table works out their width as if there were no bar, and they would run under it, out of line with the header */
+.psc-kit-table .ia_table__body > .ReactVirtualized__Grid > .ReactVirtualized__Grid__innerScrollContainer { width: 100% !important; max-width: 100% !important; }
 .psc-kit-table .ia_table__body > .column-group { overflow: hidden !important; }
 .psc-kit-headrow { overflow: hidden !important; background: var(--kit-raised); border-bottom: 1px solid var(--kit-line); border-top: 1px solid var(--kit-line); }
 .psc-kit-headrow::after { content: ""; flex: 0 0 auto; overflow-y: scroll; scrollbar-width: inherit; scrollbar-color: transparent transparent; }
