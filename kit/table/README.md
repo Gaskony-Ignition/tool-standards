@@ -20,6 +20,15 @@ python3 $P/tools/kit_table.py $P        # rewrites the three Kit/* views
 
 Then put `kit_rules.css` into the project stylesheet in place of the existing block (the project's stylesheet build does this) and scan the project onto the gateway. Do not edit a copy; change it here, release it, and refresh each project.
 
+## Test: the rows are sent once
+
+`test/make_project.py` builds `Kit_Test`, a project with nothing but the kit and a host page. Put it on a throwaway gateway as `Kit_Test`, scan, then run `test/rows_once.js` (needs Playwright). It opens the page, reloads it and changes each thing the host hands the table, and fails unless the rows cross the websocket exactly once each time.
+
+```
+python3 $KIT/test/make_project.py <gateway>/data/projects/Kit_Test
+node $KIT/test/rows_once.js http://<gateway>:8088
+```
+
 ## Freshness check
 
 Gate rule K1 runs on any repo with a `kittable` script package or a `Kit/Table` view. It fails when `kittable/code.py`, a `kit_table.py` or `kit_rules.css` copy, the stylesheet's table kit block, or any of the three views differs from this folder at the tag the gate is running from. The views are compared with what `kit_table.py` here generates, not with a stored copy.

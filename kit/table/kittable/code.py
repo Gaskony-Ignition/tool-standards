@@ -37,6 +37,11 @@ def _plain(x):
 	return system.util.jsonDecode(system.util.jsonEncode(x))
 
 
+def _plainArgs(args):
+	"""Return a source's args as plain values; a Date, which _plain would encode as text, as epoch milliseconds."""
+	return _plain([x.getTime() if hasattr(x, "getTime") else x for x in (args or [])])
+
+
 def _resolve(source):
 	"""Return the library function a source name like 'Data.getRows' points at."""
 	parts = source.split(".")
@@ -69,8 +74,7 @@ def loadRows(source, args, tick, page=0, size=0, load=0):
 	if not source:
 		# Kit/Table opened on its own in the Designer has no source param
 		return {"at": time.time(), "rows": [], "hay": None}
-	# a Date in args would be encoded as text by _plain: pass it as epoch milliseconds
-	args = _plain([x.getTime() if hasattr(x, "getTime") else x for x in (args or [])])
+	args = _plainArgs(args)
 	if size:
 		args = args + [int(page) * int(size), int(size)]
 	key = (source, repr(args), tick, load)
@@ -217,8 +221,9 @@ def getRows(v):
 	if not v["ready"]:
 		return []
 	try:
-		entry = loadRows(v["source"], v["args"], v["tick"], v["page"], v["size"], v["load"])
-		defs = _plain(v["columns"])
+		host = _plain(v["host"])
+		entry = loadRows(v["source"], host["args"], v["tick"], v["page"], host["size"], v["load"])
+		defs = host["columns"]
 		if not v["group"]:
 			return decorate(entry["rows"], defs)
 		sh = _plain(v["shape"])
@@ -228,6 +233,17 @@ def getRows(v):
 	except Exception as e:
 		LOG.error(u"KT getRows failed: %s" % e)
 		return []
+
+
+def takeParams(view):
+	"""Copy the host's args, columns and page size to what the data binding reads, when one of them has really changed.
+
+	A page reload keeps the view and delivers each of its params again, unchanged, a few ms apart. Read by the data binding directly, each
+	delivery sent all the rows. Only `source` is still read directly: its one delivery is what makes a reload read the rows again, once.
+	"""
+	now = {"args": _plainArgs(view.params.args), "columns": _plain(view.params.columns), "size": view.params.pageSize}
+	if _plain(view.custom.host) != now:
+		view.custom.host = now
 
 
 def refreshShape(view):
@@ -346,6 +362,7 @@ def startView(view, session):
 		view.custom.aggs = saved.get("aggs", {})
 		view.custom.filters = saved.get("filters", {})
 	view.custom.tick = view.params.tick
+	takeParams(view)
 	view.custom.loadId = long(time.time() * 1000)
 	view.custom.cols = setFilters(cols, _plain(view.custom.filters))
 	group = saved.get("group") if saved else view.params.defaultGroup
