@@ -23,7 +23,8 @@ kittable/code.py and kit_rules.css, run this file on the project folder, add the
   * `title` (the toolbar's heading), `key` (unique per instance on the page: it names the popup and
     the per-user saved layout), `tick` (anything that changes when the data should be re-read).
   * optional paging for a source bigger than the table should hold: `pageSize` (rows per page, 0 for none) and
-    `countSource` (a library function returning the total, called with `args`). The source is then called with
+    `countSource` (a library function returning the total, called with `args`; a Date in `args` reaches it as a
+    Date, and reaches `source` as epoch milliseconds). The source is then called with
     `offset, limit` added to `args`, newest page first, and the toolbar gets Newer / Older. Search, sort and
     grouping work inside the loaded page.
   * optional `rowAction`: a library function name, called as
@@ -263,11 +264,11 @@ def table_view():
                 binds={"props.style.classes": expr('"kit-root" + if({view.custom.dense}, " kit-dense", "") + if({view.custom.hasTotals}, " kit-totals", "")')},
                 scripts=handlers("kitCmd", "kittable.runCmd(self.view, payload)"))
     slot = {"show": False, "w": 0, "grow": 0, "title": "", "field": "", "mark": "", "num": False}
-    custom = {"ready": False, "host": {}, "search": "", "searchApplied": "", "dense": False, "groupBy": "", "collapsed": [], "shape": {}, "page": 0, "loadId": 0, "sel": [],
+    custom = {"ready": False, "host": {"args": [], "columns": [], "size": 0, "error": ""}, "search": "", "searchApplied": "", "dense": False, "groupBy": "", "collapsed": [], "shape": {}, "page": 0, "loadId": 0, "sel": [],
               "aggs": {}, "filters": {}, "gsort": {"on": False, "field": "", "dir": "none"}, "hasTotals": False, "tick": 0, "menuY": 0, "layoutSig": "", "cols": [], "head": [dict(slot) for _ in range(16)],
               "info": {"total": 0, "shown": 0, "text": "", "empty": "Loading…", "error": False, "paged": False, "newer": False, "older": False}}
-    binds = {"custom.info": sb({"ready": "{view.custom.ready}", "source": "{view.params.source}", "args": "{view.params.args}", "tick": "{view.custom.tick}",
-                                "columns": "{view.params.columns}", "search": "{view.custom.searchApplied}", "page": "{view.custom.page}", "size": "{view.params.pageSize}",
+    binds = {"custom.info": sb({"ready": "{view.custom.ready}", "source": "{view.params.source}", "host": "{view.custom.host}", "tick": "{view.custom.tick}",
+                                "search": "{view.custom.searchApplied}", "page": "{view.custom.page}",
                                 "countSource": "{view.params.countSource}", "load": "{view.custom.loadId}", "filters": "{view.custom.filters}"}, "return kittable.getInfo(value)"),
              "custom.head": sb({"cols": "{view.custom.cols}", "columns": "{view.params.columns}", "gsort": "{view.custom.gsort}", "filters": "{view.custom.filters}"},
                                "return kittable.getHeadSlots(value)")}
