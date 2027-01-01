@@ -37,6 +37,17 @@ def _plain(x):
 	return system.util.jsonDecode(system.util.jsonEncode(x))
 
 
+def _keepDates(args):
+	"""Return a host's args as plain values, with each Date left a Date; encoded whole, as a list or dict taken out of its wrapper never ends."""
+	args = args or []
+	return [a if hasattr(a, "getTime") else p for a, p in zip(args, _plain(args))]
+
+
+def _plainArgs(args):
+	"""Return a source's args as plain values; a Date, which _plain would encode as text, as epoch milliseconds."""
+	return [a.getTime() if hasattr(a, "getTime") else a for a in _keepDates(args)]
+
+
 def _resolve(source):
 	"""Return the library function a source name like 'Data.getRows' points at."""
 	parts = source.split(".")
@@ -69,8 +80,7 @@ def loadRows(source, args, tick, page=0, size=0, load=0):
 	if not source:
 		# Kit/Table opened on its own in the Designer has no source param
 		return {"at": time.time(), "rows": [], "hay": None}
-	# a Date in args would be encoded as text by _plain: pass it as epoch milliseconds
-	args = _plain([x.getTime() if hasattr(x, "getTime") else x for x in (args or [])])
+	args = _plainArgs(args)
 	if size:
 		args = args + [int(page) * int(size), int(size)]
 	key = (source, repr(args), tick, load)
@@ -217,8 +227,9 @@ def getRows(v):
 	if not v["ready"]:
 		return []
 	try:
-		entry = loadRows(v["source"], v["args"], v["tick"], v["page"], v["size"], v["load"])
-		defs = _plain(v["columns"])
+		host = _taken(v["host"])
+		entry = loadRows(v["source"], host["args"], v["tick"], v["page"], host["size"], v["load"])
+		defs = _plain(host["columns"])
 		if not v["group"]:
 			return decorate(entry["rows"], defs)
 		sh = _plain(v["shape"])
@@ -228,6 +239,34 @@ def getRows(v):
 	except Exception as e:
 		LOG.error(u"KT getRows failed: %s" % e)
 		return []
+
+
+def _taken(host):
+	"""Return what takeParams kept, or raise the error it met."""
+	if host["error"]:
+		raise ValueError(host["error"])
+	return host
+
+
+def _hostSig(host):
+	"""Return what two takes are compared by: args by repr, as loadRows keeps rows (1 == True, but not in repr)."""
+	return (repr(_plainArgs(host["args"])), _plain(host["columns"]), host["size"], host["error"])
+
+
+def takeParams(view):
+	"""Copy the host's args, columns and page size to what the data and count bindings read, when one of them has really changed.
+
+	A page reload keeps the view and delivers each of its params again, unchanged, a few ms apart. Read by the data binding directly, each
+	delivery sent all the rows. Only `source` is still read directly: its one delivery is what makes a reload read the rows again, once.
+	A Date in args is kept as a Date, for countSource. Params that cannot be read are kept as the error, which the table then shows.
+	"""
+	try:
+		now = {"args": _keepDates(view.params.args), "columns": _plain(view.params.columns), "size": view.params.pageSize, "error": u""}
+	except Exception as e:
+		LOG.error(u"KT takeParams failed: %s" % e)
+		now = {"args": [], "columns": [], "size": 0, "error": unicode(e)}
+	if _hostSig(view.custom.host) != _hostSig(now):
+		view.custom.host = now
 
 
 def refreshShape(view):
@@ -256,16 +295,18 @@ def getInfo(v):
 	if not v["ready"]:
 		return {"total": 0, "shown": 0, "text": u"", "empty": u"Loading…", "error": False, "paged": False, "newer": False, "older": False}
 	try:
-		entry = loadRows(v["source"], v["args"], v["tick"], v["page"], v["size"], v["load"])
+		host = _taken(v["host"])
+		size = host["size"]
+		entry = loadRows(v["source"], host["args"], v["tick"], v["page"], size, v["load"])
 		loaded = len(entry["rows"])
 		search = (v["search"] or u"").strip()
 		filters = _plain(v["filters"]) or {}
 		narrowed = bool(search) or any(filters.values())
-		shown = len(_matching(entry, _plain(v["columns"]), search, filters)) if narrowed else loaded
-		whole = int(_resolve(v["countSource"])(*list(_plain(v["args"]) or []))) if v["size"] else loaded
-		paged = bool(v["size"]) and whole > v["size"]
+		shown = len(_matching(entry, _plain(host["columns"]), search, filters)) if narrowed else loaded
+		whole = int(_resolve(v["countSource"])(*_keepDates(host["args"]))) if size else loaded
+		paged = bool(size) and whole > size
 		if paged:
-			lo = v["page"] * v["size"]
+			lo = v["page"] * size
 			text = u"Rows %s–%s of %s, newest first" % (format(lo + 1, ","), format(lo + loaded, ","), format(whole, ","))
 			if narrowed:
 				text += u" · %s match" % format(shown, ",")
@@ -346,6 +387,7 @@ def startView(view, session):
 		view.custom.aggs = saved.get("aggs", {})
 		view.custom.filters = saved.get("filters", {})
 	view.custom.tick = view.params.tick
+	takeParams(view)
 	view.custom.loadId = long(time.time() * 1000)
 	view.custom.cols = setFilters(cols, _plain(view.custom.filters))
 	group = saved.get("group") if saved else view.params.defaultGroup
