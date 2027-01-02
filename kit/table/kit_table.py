@@ -27,6 +27,8 @@ kittable/code.py and kit_rules.css, run this file on the project folder, add the
     Date, and reaches `source` as epoch milliseconds). The source is then called with
     `offset, limit` added to `args`, newest page first, and the toolbar gets Newer / Older. Search, sort and
     grouping work inside the loaded page.
+  * to change `source` or `countSource` with `args`, set them in one script: args that arrive within kittable.SETTLE_SOURCE
+    seconds of a new source are taken with it.
   * optional `rowAction`: a library function name, called as
     fn(row, view, session, page) when a data row is clicked, with the row as a plain dict (chip cells unwrapped). A group
     heading row still collapses; multi-select still works.
@@ -190,7 +192,7 @@ def table():
              "props.filter.text": expr('if(%s, {view.custom.search}, "")' % g),
              "props.emptyMessage.noData.text": expr("{view.custom.info.empty}"),
              # every run sends all the rows, and a page reload delivers each param again: one param at most here (kittable.takeParams)
-             "props.data": sb({"ready": "{view.custom.ready}", "source": "{view.params.source}", "host": "{view.custom.host}", "tick": "{view.custom.tick}",
+             "props.data": sb({"ready": "{view.custom.ready}", "source": "{view.params.source}","host": "{view.custom.host}", "tick": "{view.custom.tick}",
                                "group": "{view.custom.groupBy}", "shape": "{view.custom.shape}", "page": "{view.custom.page}", "load": "{view.custom.loadId}"},
                               "return kittable.getRows(value)")}
     return comp("ia.display.table", "Rows", base, grow(1), binds, events={"component": {"onRowClick": script("kittable.rowClick(self.view, self.session, self.page, event.value, event.row, self.props.data)")}})
@@ -264,18 +266,17 @@ def table_view():
                 binds={"props.style.classes": expr('"kit-root" + if({view.custom.dense}, " kit-dense", "") + if({view.custom.hasTotals}, " kit-totals", "")')},
                 scripts=handlers("kitCmd", "kittable.runCmd(self.view, payload)"))
     slot = {"show": False, "w": 0, "grow": 0, "title": "", "field": "", "mark": "", "num": False}
-    custom = {"ready": False, "host": {"args": [], "columns": [], "size": 0, "error": ""}, "search": "", "searchApplied": "", "dense": False, "groupBy": "", "collapsed": [], "shape": {}, "page": 0, "loadId": 0, "sel": [],
+    custom = {"ready": False, "host": {"source": "", "countSource": "", "args": [], "columns": [], "size": 0, "error": ""}, "search": "", "searchApplied": "", "dense": False, "groupBy": "", "collapsed": [], "shape": {}, "page": 0, "loadId": 0, "sel": [],
               "aggs": {}, "filters": {}, "gsort": {"on": False, "field": "", "dir": "none"}, "hasTotals": False, "tick": 0, "menuY": 0, "layoutSig": "", "cols": [], "head": [dict(slot) for _ in range(16)],
               "info": {"total": 0, "shown": 0, "text": "", "empty": "Loading…", "error": False, "paged": False, "newer": False, "older": False}}
-    binds = {"custom.info": sb({"ready": "{view.custom.ready}", "source": "{view.params.source}", "host": "{view.custom.host}", "tick": "{view.custom.tick}",
-                                "search": "{view.custom.searchApplied}", "page": "{view.custom.page}",
-                                "countSource": "{view.params.countSource}", "load": "{view.custom.loadId}", "filters": "{view.custom.filters}"}, "return kittable.getInfo(value)"),
+    binds = {"custom.info": sb({"ready": "{view.custom.ready}", "source": "{view.params.source}","host": "{view.custom.host}", "tick": "{view.custom.tick}",
+                                "search": "{view.custom.searchApplied}", "page": "{view.custom.page}", "load": "{view.custom.loadId}", "filters": "{view.custom.filters}"}, "return kittable.getInfo(value)"),
              "custom.head": sb({"cols": "{view.custom.cols}", "columns": "{view.params.columns}", "gsort": "{view.custom.gsort}", "filters": "{view.custom.filters}"},
                                "return kittable.getHeadSlots(value)")}
     v = view(root, params={"source": "", "args": [], "tick": 0, "columns": [], "title": "", "key": "kit", "pageSize": 0, "countSource": "", "defaultGroup": "", "rowAction": ""},
              custom=custom, binds=binds, startup="kittable.startView(self.view, self.session)")
     v["propConfig"]["params.tick"]["onChange"] = {"enabled": True, "script": indent("# the host delivers its tick again after load; only a changed value may reach the data and count bindings\nif self.view.custom.tick != self.view.params.tick:\n\tself.view.custom.tick = self.view.params.tick")}
-    for k in ("args", "columns", "pageSize"):
+    for k in ("source", "countSource", "args", "columns", "pageSize"):
         v["propConfig"]["params." + k]["onChange"] = {"enabled": True, "script": indent("kittable.takeParams(self.view)")}
     v["propConfig"]["custom.cols"] = {"onChange": {"enabled": True, "script": indent("kittable.saveView(self.view, self.session, self.view.custom.layoutSig)")}}
     # density on its own is saved too: before, it was kept only when a column change followed

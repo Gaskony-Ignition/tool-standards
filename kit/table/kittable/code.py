@@ -5,11 +5,14 @@ views. Per-call timings go to the 'kittable' logger, so the cost of each interac
 """
 import threading
 import time
+from java.lang import Throwable  # a Java exception, which `except Exception` does not catch: a failed query, or JSON that cannot be written
 
 LOG = system.util.getLogger("kittable")
 
 SOURCE_TTL = 30        # seconds the rows a source returned are kept, so a group, count or export does not query again
 CACHE_MAX = 4          # sources kept at once
+SETTLE = 0.1           # seconds from a param's change to reading them all: they arrive one after another
+SETTLE_SOURCE = 0.3    # the same when the source is new: its args can come late, and the table shows Loading meanwhile
 GROUP_ROW_CAP = 5000   # most data rows a grouped table sends; groups past it stay collapsed behind a notice
 SLOTS = 16             # most columns the header row has room for
 MAX_FIXED = 1000       # fixed widths are scaled down to this total, so the columns always fit and never scroll sideways
@@ -25,6 +28,7 @@ MOMENT_TO_JAVA = ((u"YYYY", u"yyyy"), (u"DD", u"dd"), (u"A", u"a"))
 
 _cache = {}
 _lock = threading.RLock()
+_takeLock = threading.RLock()
 
 
 def _ms(t0, what, extra=u""):
@@ -222,13 +226,18 @@ def shapeGroups(entry, defs, cols, group, collapsed, search, aggs, gsort, filter
 	return out
 
 
+def _waiting(v):
+	"""Return whether the view is still starting, or has a new source that takeParams has yet to take with its args."""
+	return not v["ready"] or v["source"] != v["host"]["source"]
+
+
 def getRows(v):
 	"""Return the table's data: the rows as they are (the browser searches, filters and sorts) or, when grouped, shaped here."""
-	if not v["ready"]:
+	if _waiting(v):
 		return []
 	try:
 		host = _taken(v["host"])
-		entry = loadRows(v["source"], host["args"], v["tick"], v["page"], host["size"], v["load"])
+		entry = loadRows(host["source"], host["args"], v["tick"], v["page"], host["size"], v["load"])
 		defs = _plain(host["columns"])
 		if not v["group"]:
 			return decorate(entry["rows"], defs)
@@ -236,7 +245,7 @@ def getRows(v):
 		if not sh:
 			return []
 		return shapeGroups(entry, defs, sh["cols"], v["group"], sh["collapsed"], sh["search"], sh["aggs"], sh["gsort"], sh["filters"])
-	except Exception as e:
+	except (Exception, Throwable) as e:
 		LOG.error(u"KT getRows failed: %s" % e)
 		return []
 
@@ -250,23 +259,43 @@ def _taken(host):
 
 def _hostSig(host):
 	"""Return what two takes are compared by: args by repr, as loadRows keeps rows (1 == True, but not in repr)."""
-	return (repr(_plainArgs(host["args"])), _plain(host["columns"]), host["size"], host["error"])
+	return (host["source"], host["countSource"], repr(_plainArgs(host["args"])), _plain(host["columns"]), host["size"], host["error"])
 
 
-def takeParams(view):
-	"""Copy the host's args, columns and page size to what the data and count bindings read, when one of them has really changed.
+def _take(view):
+	"""Copy the host's sources, args, columns and page size to what the data and count bindings read, when one of them has really changed.
 
 	A page reload keeps the view and delivers each of its params again, unchanged, a few ms apart. Read by the data binding directly, each
-	delivery sent all the rows. Only `source` is still read directly: its one delivery is what makes a reload read the rows again, once.
+	delivery sent all the rows. Only `source` is still in the bindings: its one delivery is what makes a reload read the rows again, once.
+	They call the source kept here, and show Loading while the param is ahead of it (_waiting).
 	A Date in args is kept as a Date, for countSource. Params that cannot be read are kept as the error, which the table then shows.
 	"""
 	try:
-		now = {"args": _keepDates(view.params.args), "columns": _plain(view.params.columns), "size": view.params.pageSize, "error": u""}
-	except Exception as e:
+		now = {"source": view.params.source, "countSource": view.params.countSource, "args": _keepDates(view.params.args),
+			"columns": _plain(view.params.columns), "size": view.params.pageSize, "error": u""}
+		buildColumns(now["columns"], None)  # raises for columns the table cannot be drawn with
+		sig = _hostSig(now)  # raises for a dataset in args
+	except (Exception, Throwable) as e:
 		LOG.error(u"KT takeParams failed: %s" % e)
-		now = {"args": [], "columns": [], "size": 0, "error": unicode(e)}
-	if _hostSig(view.custom.host) != _hostSig(now):
+		now = {"source": view.params.source, "countSource": u"", "args": [], "columns": [], "size": 0, "error": unicode(e)}
+		sig = _hostSig(now)
+	if view.custom.ready and now["columns"] and not view.custom.cols:
+		# the table opened with columns it could not read: start it again, now that it can
+		view.custom.ready = False
+		startView(view, view.session)
+	elif _hostSig(view.custom.host) != sig:
 		view.custom.host = now
+
+
+def takeParams(view):
+	"""Take the host's params a moment after one changes, so that a source and its args set by one script are taken together.
+
+	One change script at a time: each param's runs on a thread of its own, and one that read old params could write last.
+	"""
+	if view.custom.ready:
+		time.sleep(SETTLE if view.params.source == view.custom.host["source"] else SETTLE_SOURCE)
+	with _takeLock:
+		_take(view)
 
 
 def refreshShape(view):
@@ -292,18 +321,18 @@ def applySearch(view, enter):
 
 def getInfo(v):
 	"""Return {total, shown, text, empty, error, paged, newer, older} for the toolbar's count, paging and the empty state."""
-	if not v["ready"]:
+	if _waiting(v):
 		return {"total": 0, "shown": 0, "text": u"", "empty": u"Loading…", "error": False, "paged": False, "newer": False, "older": False}
 	try:
 		host = _taken(v["host"])
 		size = host["size"]
-		entry = loadRows(v["source"], host["args"], v["tick"], v["page"], size, v["load"])
+		entry = loadRows(host["source"], host["args"], v["tick"], v["page"], size, v["load"])
 		loaded = len(entry["rows"])
 		search = (v["search"] or u"").strip()
 		filters = _plain(v["filters"]) or {}
 		narrowed = bool(search) or any(filters.values())
 		shown = len(_matching(entry, _plain(host["columns"]), search, filters)) if narrowed else loaded
-		whole = int(_resolve(v["countSource"])(*_keepDates(host["args"]))) if size else loaded
+		whole = int(_resolve(host["countSource"])(*_keepDates(host["args"]))) if size else loaded
 		paged = bool(size) and whole > size
 		if paged:
 			lo = v["page"] * size
@@ -316,7 +345,7 @@ def getInfo(v):
 			text = (u"%s of %s" % (format(shown, ","), format(loaded, ","))) if narrowed else u"%s rows" % format(loaded, ",")
 		return {"total": whole, "shown": shown, "text": text, "empty": u"No rows" if not loaded else u"No rows match", "error": False, "paged": paged,
 			"newer": v["page"] > 0, "older": more}
-	except Exception as e:
+	except (Exception, Throwable) as e:
 		LOG.error(u"KT getInfo failed: %s" % e)
 		return {"total": 0, "shown": 0, "text": u"", "empty": u"Could not read the rows: %s" % e, "error": True, "paged": False, "newer": False, "older": False}
 
@@ -381,7 +410,10 @@ def setFilters(cols, filters):
 def startView(view, session):
 	"""Set up a Kit/Table when it opens: the columns, this user's saved layout (or the host's default grouping), then ready."""
 	saved = _plain(session.custom.kitTables).get(view.params.key) if session.custom.kitTables else None
-	cols = buildColumns(view.params.columns, saved)
+	try:
+		cols = buildColumns(view.params.columns, saved)
+	except (Exception, Throwable):
+		cols = []  # takeParams below keeps the error for the table to show
 	if saved:
 		view.custom.dense = bool(saved.get("dense"))
 		view.custom.aggs = saved.get("aggs", {})
@@ -399,7 +431,7 @@ def startView(view, session):
 	view.custom.layoutSig = system.util.jsonEncode(_layout(view))
 	try:
 		loadRows(view.params.source, view.params.args, view.custom.tick, view.custom.page, view.params.pageSize, view.custom.loadId)
-	except Exception as e:
+	except (Exception, Throwable) as e:
 		# the host's args can arrive after this script runs; the data binding reads again when they do
 		LOG.info(u"KT warm-up skipped: %s" % e)
 	view.custom.ready = True
@@ -623,7 +655,7 @@ def rowClick(view, session, page, rowValue, index, data):
 			break
 	try:
 		_resolve(view.params.rowAction)(row, view, session, page)
-	except Exception as e:
+	except (Exception, Throwable) as e:
 		LOG.error(u"KT rowAction %s failed: %s" % (view.params.rowAction, e))
 
 
