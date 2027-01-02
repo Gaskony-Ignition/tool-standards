@@ -22,12 +22,13 @@ Then put `kit_rules.css` into the project stylesheet in place of the existing bl
 
 ## Test: rows, count and errors
 
-`test/make_project.py` builds `Kit_Test`: the kit, two host pages and a small script library that supplies the rows. It empties the folder it is given first, so it refuses one that holds anything other than an earlier `Kit_Test`. Put the project on a throwaway gateway as `Kit_Test`, scan, then run `test/rows_once.js` (needs Playwright). It checks that:
+`test/make_project.py` builds `Kit_Test`: the kit, five host pages and a small script library that supplies the rows. It empties the folder it is given first, so it refuses one that holds anything other than an earlier `Kit_Test`. Put the project on a throwaway gateway as `Kit_Test`, scan, then run `test/rows_once.js` (needs Playwright). It checks that:
 
-- the rows cross the websocket exactly once when the page opens, when it reloads, and when the host changes `tick`, `args`, `columns` or `pageSize`. It does not change `source` or the other params;
+- the rows cross the websocket exactly once when the page opens, when it reloads, and when the host changes `tick`, `args`, `columns` or `pageSize`, or `source`, `countSource` and `args` together. It does not change the other params, and the opening check has a fixed `source`: a bound one can arrive after the table has started, and the rows are then sent twice;
 - a Date in `args` reaches `countSource` as a Date;
 - the count does not change before the kit has taken the args the rows are read with;
-- `args` that cannot be read show the error in the table, both at opening and later.
+- when one script changes `source`, `countSource` and `args`, neither source is called with the other's `args`. The kit waits 0.3 s for them, so a host binding slower than that is not covered;
+- `args` or `columns` that cannot be read, and a source that raises a Java exception, show the error in the table, both at opening and later. Good ones after them bring the table back.
 
 The test project holds each run of the data binding back 0.4 s, so that every run is a websocket frame of its own. It counts runs that send rows; it does not measure load time.
 
